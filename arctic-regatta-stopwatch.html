@@ -15,7 +15,13 @@
   html,body{height:100%;overflow:hidden;background:#0b1015;color:var(--txt);
     font-family:"Segoe UI","Malgun Gothic",system-ui,sans-serif}
   #bgVideo,#sea,#fx{position:fixed;inset:0;width:100%;height:100%}
-  #bgVideo{object-fit:cover;display:none}
+  #bgVideo{object-fit:cover;display:none;
+    filter:saturate(0.62) contrast(1.08) brightness(0.88) hue-rotate(-8deg)}   /* 북극풍 차가운 색보정 */
+  /* 실사 영상 모드: 요트가 화면 왼쪽에 있으므로 패널은 오른쪽, 버튼은 왼쪽으로 */
+  body.video .panel{left:auto;right:32px}
+  body.video .bgctl{right:auto;left:24px;align-items:flex-start}
+  body.video .vignette{background:linear-gradient(to top, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0) 35%),
+    linear-gradient(to bottom, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0) 18%), rgba(40,70,90,0.12)}
   #fx{pointer-events:none}
   .vignette{position:fixed;inset:0;pointer-events:none;
     background:linear-gradient(to top, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0) 38%),
@@ -145,7 +151,7 @@ const gl = seaCv.getContext('webgl', {antialias:false, alpha:false});
 
 const ZOOM = 1.8;
 const SPEED = 4.2;          // 보트 속도 m/s (~8 kn)
-const YDIST = 92;
+const YDIST = 62;
 const YAW_Y = 0.5;          // 요트 진행 방향: 화면 오른쪽 안쪽으로 약 29° (3/4 뷰 → 힐이 보임)        // 촬영보트 ↔ 요트 거리 (m)
 
 const VS = `attribute vec2 a; void main(){ gl_Position = vec4(a,0.,1.); }`;
@@ -371,7 +377,7 @@ function project(P, ro){
 
 /* --- 요트 (42ft, 1단 리프 메인 + 헤비 지브, 크루 6명 하이킹) --- */
 // 화면 비율에 따라 요트를 오른쪽 1/3 지점(좁은 화면은 더 오른쪽)에 배치 — 좌하단 패널과 겹치지 않게
-const yachtX = () => { const asp = W/H, sx = asp < 1.3 ? 0.74 : 0.67; return Math.max(0, ((sx-0.5)*asp)/ZOOM*YDIST); };
+const yachtX = () => { const asp = W/H, sx = asp < 1.3 ? 0.79 : 0.70; return Math.max(0, ((sx-0.5)*asp)/ZOOM*YDIST); };
 const yacht = {h:0, pitch:0, heel:0.36, vy:0, prevBow:0};
 function drawYacht(t, ro, scroll){
   yc.setTransform(1,0,0,1,0,0); yc.clearRect(0,0,W,H);
@@ -550,9 +556,10 @@ function drawYacht(t, ro, scroll){
 /* --- 눈발 · 스프레이 (최상단 2D) --- */
 const flakes = Array.from({length:180}, () => ({x:Math.random(), y:Math.random(), z:Math.random()}));
 const spray = [], drops = [];
-function drawFX(dt){
+function drawFX(dt, snowOnly){
   const dpr = fxCv.width/cssW;
   fx.setTransform(1,0,0,1,0,0); fx.clearRect(0,0,fxCv.width,fxCv.height);
+  if(!snowOnly){
   // 선수가 파도에 떨어질 때 스프레이 분출
   if(yacht.screen){
     const k = cssW/W*dpr;
@@ -583,6 +590,7 @@ function drawFX(dt){
     g.addColorStop(0.8, `rgba(200,215,222,${0.02*a})`); g.addColorStop(0.93, `rgba(15,25,32,${0.12*a})`); g.addColorStop(1, 'rgba(15,25,32,0)');
     fx.fillStyle=g; fx.beginPath(); fx.ellipse(d.x, d.y, d.r*0.9, d.r, 0, 0, 7); fx.fill();
   }
+  }
   // 눈 (바람: 오른쪽 → 왼쪽, 깊이별 크기·속도·모션블러)
   fx.lineCap='round';
   for(const f of flakes){
@@ -608,7 +616,7 @@ function frame(nowT){
     const hl = seaH(-3,0,3,t,scroll), hr = seaH(3,0,3,t,scroll);
     const k = 1-Math.exp(-dt*2.5);
     cam.y += ((3.6 + hc*0.9) - cam.y)*k;
-    cam.pitch += ((-0.03 +Math.atan2(hf-hbk, 8)*0.35) - cam.pitch)*k;
+    cam.pitch += ((0.0 + Math.atan2(hf-hbk, 8)*0.35) - cam.pitch)*k;
     cam.roll  += ((Math.atan2(hr-hl, 6)*0.3 + 0.01*Math.sin(t*0.7)) - cam.roll)*k;
     cam.yaw = 0.025*Math.sin(t*0.11);
     const ro = [0, cam.y, 0];
@@ -627,6 +635,8 @@ function frame(nowT){
       else if(ftAvg < 15 && renderScale < 1.0){ renderScale += 0.05; resize(); ftAvg = 20; }
     }
     drawFX(dt);
+  } else {
+    drawFX(dt, true);
   }
   tickWatch();
   requestAnimationFrame(frame);
@@ -639,8 +649,9 @@ const video = document.getElementById('bgVideo');
 const srcToggle = document.getElementById('srcToggle');
 function setVideoMode(on){
   useVideo = on;
+  document.body.classList.toggle('video', on);
   video.style.display = on ? 'block' : 'none';
-  seaCv.style.display = fxCv.style.display = on ? 'none' : 'block';
+  seaCv.style.display = on ? 'none' : 'block';           // 눈발 레이어는 실사 영상 위에도 유지
   if(on) video.play().catch(()=>{}); else video.pause();
   srcToggle.textContent = on ? '🌊 CG 바다로 전환' : '🎬 실사 영상으로 전환';
 }
@@ -649,7 +660,7 @@ function loadVideo(url){
   video.onloadeddata = () => { srcToggle.hidden = false; setVideoMode(true); };
 }
 video.onerror = () => { if(useVideo) setVideoMode(false); };
-fetch('arctic-sailing.mp4', {method:'HEAD'}).then(r => { if(r.ok) loadVideo('arctic-sailing.mp4'); }).catch(()=>{});
+loadVideo('arctic-sailing.mp4');   // 같은 폴더에 있으면 자동 재생, 없으면 CG 바다 유지 (file:// 에서도 동작)
 document.getElementById('fileIn').addEventListener('change', e => { const f=e.target.files[0]; if(f) loadVideo(URL.createObjectURL(f)); });
 srcToggle.addEventListener('click', () => setVideoMode(!useVideo));
 const drop = document.getElementById('drop');
