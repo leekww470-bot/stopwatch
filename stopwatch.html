@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>스탑워치</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", "Malgun Gothic", sans-serif;
+    background: #12141a;
+    color: #e8e8ec;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 60px 16px;
+  }
+  .app {
+    width: 100%;
+    max-width: 420px;
+    text-align: center;
+  }
+  h1 {
+    font-size: 18px;
+    font-weight: 500;
+    letter-spacing: 2px;
+    color: #8a8f9c;
+    margin-bottom: 32px;
+  }
+  .display {
+    font-variant-numeric: tabular-nums;
+    font-size: 64px;
+    font-weight: 300;
+    letter-spacing: 1px;
+    margin-bottom: 40px;
+  }
+  .display .ms { font-size: 36px; color: #8a8f9c; }
+  .controls {
+    display: flex;
+    justify-content: center;
+    gap: 16px;
+    margin-bottom: 32px;
+  }
+  button {
+    width: 96px;
+    height: 96px;
+    border-radius: 50%;
+    border: none;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.08s, filter 0.15s;
+  }
+  button:active { transform: scale(0.95); }
+  button:hover:not(:disabled) { filter: brightness(1.15); }
+  button:disabled { opacity: 0.35; cursor: default; }
+  #startBtn { background: #1f4d2e; color: #5ee08a; }
+  #startBtn.running { background: #5a1f22; color: #ff7a7f; }
+  #lapBtn { background: #2a2d36; color: #e8e8ec; }
+  .laps {
+    list-style: none;
+    border-top: 1px solid #2a2d36;
+    max-height: 320px;
+    overflow-y: auto;
+  }
+  .laps li {
+    display: flex;
+    justify-content: space-between;
+    padding: 12px 8px;
+    border-bottom: 1px solid #2a2d36;
+    font-variant-numeric: tabular-nums;
+  }
+  .laps li.best { color: #5ee08a; }
+  .laps li.worst { color: #ff7a7f; }
+  .hint { margin-top: 24px; font-size: 12px; color: #5c606b; }
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>STOPWATCH</h1>
+  <div class="display" id="display">00:00.<span class="ms">00</span></div>
+  <div class="controls">
+    <button id="lapBtn" disabled>랩</button>
+    <button id="startBtn">시작</button>
+  </div>
+  <ul class="laps" id="laps"></ul>
+  <p class="hint">Space: 시작/정지 · L: 랩 · R: 리셋</p>
+</div>
+
+<script>
+  const display = document.getElementById('display');
+  const startBtn = document.getElementById('startBtn');
+  const lapBtn = document.getElementById('lapBtn');
+  const lapsEl = document.getElementById('laps');
+
+  let running = false;
+  let startTime = 0;   // performance.now() at last start
+  let elapsed = 0;     // accumulated ms before last start
+  let laps = [];       // lap durations in ms
+  let lastLapTotal = 0;
+  let rafId = null;
+
+  function format(ms) {
+    const totalCs = Math.floor(ms / 10);
+    const cs = totalCs % 100;
+    const totalSec = Math.floor(totalCs / 100);
+    const s = totalSec % 60;
+    const m = Math.floor(totalSec / 60) % 60;
+    const h = Math.floor(totalSec / 3600);
+    const pad = n => String(n).padStart(2, '0');
+    const main = (h > 0 ? h + ':' : '') + pad(m) + ':' + pad(s);
+    return { main, cs: pad(cs) };
+  }
+
+  function currentTime() {
+    return running ? elapsed + (performance.now() - startTime) : elapsed;
+  }
+
+  function render() {
+    const t = format(currentTime());
+    display.innerHTML = `${t.main}.<span class="ms">${t.cs}</span>`;
+  }
+
+  function tick() {
+    render();
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function updateButtons() {
+    startBtn.textContent = running ? '정지' : '시작';
+    startBtn.classList.toggle('running', running);
+    if (running) {
+      lapBtn.textContent = '랩';
+      lapBtn.disabled = false;
+    } else {
+      lapBtn.textContent = '리셋';
+      lapBtn.disabled = elapsed === 0;
+    }
+  }
+
+  function toggle() {
+    if (running) {
+      elapsed += performance.now() - startTime;
+      running = false;
+      cancelAnimationFrame(rafId);
+      render();
+    } else {
+      startTime = performance.now();
+      running = true;
+      tick();
+    }
+    updateButtons();
+  }
+
+  function lap() {
+    const total = currentTime();
+    laps.unshift(total - lastLapTotal);
+    lastLapTotal = total;
+    renderLaps();
+  }
+
+  function reset() {
+    elapsed = 0;
+    laps = [];
+    lastLapTotal = 0;
+    render();
+    renderLaps();
+    updateButtons();
+  }
+
+  function renderLaps() {
+    lapsEl.innerHTML = '';
+    if (laps.length === 0) return;
+    const min = Math.min(...laps), max = Math.max(...laps);
+    laps.forEach((d, i) => {
+      const li = document.createElement('li');
+      const t = format(d);
+      li.innerHTML = `<span>랩 ${laps.length - i}</span><span>${t.main}.${t.cs}</span>`;
+      if (laps.length >= 2) {
+        if (d === min) li.classList.add('best');
+        else if (d === max) li.classList.add('worst');
+      }
+      lapsEl.appendChild(li);
+    });
+  }
+
+  startBtn.addEventListener('click', toggle);
+  lapBtn.addEventListener('click', () => running ? lap() : reset());
+
+  document.addEventListener('keydown', e => {
+    if (e.code === 'Space') { e.preventDefault(); toggle(); }
+    else if (e.key === 'l' || e.key === 'L') { if (running) lap(); }
+    else if (e.key === 'r' || e.key === 'R') { if (!running) reset(); }
+  });
+
+  render();
+</script>
+</body>
+</html>

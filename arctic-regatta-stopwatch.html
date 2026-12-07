@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Arctic Regatta · 스탑워치</title>
+<style>
+  :root{
+    --glass: rgba(8,16,24,0.42);
+    --line: rgba(255,255,255,0.14);
+    --txt:#eef4f7; --dim:#9db0bc;
+    --green:#5ef0a0; --amber:#ffc65c; --red:#ff5a5a;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden;background:#0b1015;color:var(--txt);
+    font-family:"Segoe UI","Malgun Gothic",system-ui,sans-serif}
+  #bgVideo,#sea,#fx{position:fixed;inset:0;width:100%;height:100%}
+  #bgVideo{object-fit:cover;display:none}
+  #fx{pointer-events:none}
+  .vignette{position:fixed;inset:0;pointer-events:none;
+    background:linear-gradient(to top, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0) 38%),
+               linear-gradient(to bottom, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0) 18%)}
+
+  /* HUD (좌상단) */
+  .hud{position:fixed;left:32px;top:26px;text-shadow:0 1px 8px rgba(0,0,0,0.6)}
+  .hud .title{font-size:13px;letter-spacing:5px;font-weight:600;color:#dfe8ee}
+  .hud .meta{margin-top:6px;font-size:12px;letter-spacing:1px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .hud .meta b{color:#cfe0ea;font-weight:600}
+
+  /* 배경 컨트롤 (우상단) */
+  .bgctl{position:fixed;right:24px;bottom:32px;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+  .chip{background:rgba(8,16,24,0.45);backdrop-filter:blur(10px);border:1px solid var(--line);
+    color:#dfe8ee;font-size:12px;padding:8px 12px;border-radius:999px;cursor:pointer;user-select:none;
+    transition:background .15s}
+  .chip:hover{background:rgba(30,45,58,0.6)}
+  .chip.on{border-color:rgba(94,240,160,0.6);color:var(--green)}
+  .chip[hidden]{display:none}
+
+  /* 스탑워치 패널 (좌하단: 요트가 보이도록 화면 우측 1/3은 비워둠) */
+  .panel{position:fixed;left:32px;bottom:32px;width:min(430px,calc(100vw - 32px));
+    padding:20px 22px 16px;background:var(--glass);backdrop-filter:blur(16px) saturate(125%);
+    -webkit-backdrop-filter:blur(16px) saturate(125%);
+    border:1px solid var(--line);border-radius:22px;box-shadow:0 24px 70px rgba(0,0,0,0.5)}
+  .tabs{display:flex;gap:6px;background:rgba(255,255,255,0.06);padding:4px;border-radius:12px}
+  .tab{flex:1;border:none;background:transparent;color:var(--dim);font:600 13px inherit;font-family:inherit;
+    padding:8px 0;border-radius:9px;cursor:pointer}
+  .tab.active{background:rgba(255,255,255,0.14);color:#fff}
+  .tab:disabled{cursor:default}
+  .status{margin-top:14px;font-size:12px;letter-spacing:1.5px;color:var(--dim);min-height:16px}
+  .display{font-variant-numeric:tabular-nums;font-size:76px;font-weight:250;line-height:1.05;
+    letter-spacing:1px;margin:2px 0 6px;text-shadow:0 2px 18px rgba(0,0,0,0.45);white-space:nowrap}
+  .display .cs{font-size:40px;color:#b9c7cf}
+  .display .sign{font-size:46px;vertical-align:14px;margin-right:2px}
+  .display.count{color:var(--amber)}
+  .display.count .cs{color:#e7b45a}
+  .display.final{color:var(--red);animation:pulse 1s steps(2) infinite}
+  .display.race{color:var(--green)}
+  .display.race .cs{color:#8fe7b8}
+  @keyframes pulse{50%{opacity:.55}}
+  .seq{display:flex;gap:6px;margin-bottom:10px}
+  .seq[hidden]{display:none}
+  .seq button{border:1px solid var(--line);background:rgba(255,255,255,0.05);color:var(--dim);
+    font:600 12px inherit;font-family:inherit;padding:6px 12px;border-radius:8px;cursor:pointer}
+  .seq button.active{color:var(--amber);border-color:rgba(255,198,92,0.6)}
+  .seq button:disabled{opacity:.4;cursor:default}
+  .controls{display:flex;gap:12px}
+  .controls button{flex:1;height:58px;border-radius:16px;border:none;font:700 17px inherit;font-family:inherit;
+    cursor:pointer;transition:transform .08s,filter .15s}
+  .controls button:active{transform:scale(.97)}
+  .controls button:hover:not(:disabled){filter:brightness(1.15)}
+  .controls button:disabled{opacity:.35;cursor:default}
+  #startBtn{background:rgba(46,160,96,0.85);color:#fff}
+  #startBtn.running{background:rgba(196,52,52,0.85)}
+  #lapBtn{background:rgba(255,255,255,0.14);color:#fff}
+  .laps{list-style:none;margin-top:12px;max-height:118px;overflow-y:auto}
+  @media (max-width:1000px){ .panel{width:min(380px,calc(100vw - 32px));padding:16px 18px 12px}
+    .display{font-size:62px} .display .cs{font-size:32px} .display .sign{font-size:38px;vertical-align:10px}
+    .controls button{height:50px} }
+  .laps:empty{display:none}
+  .laps li{display:flex;justify-content:space-between;padding:7px 4px;border-top:1px solid var(--line);
+    font-size:14px;font-variant-numeric:tabular-nums}
+  .laps li .split{color:var(--dim)}
+  .laps li.best{color:var(--green)} .laps li.worst{color:var(--red)}
+  .hint{margin-top:10px;font-size:11px;color:#71838e;text-align:right}
+  .drop{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
+    background:rgba(5,12,18,0.7);border:3px dashed rgba(255,255,255,0.4);font-size:22px;z-index:10}
+  .drop.show{display:flex}
+  @media (max-width:640px){
+    .panel{left:16px;bottom:16px} .display{font-size:58px} .display .cs{font-size:30px}
+    .hud{left:16px} .hud .meta{display:none}
+  }
+</style>
+</head>
+<body>
+<video id="bgVideo" muted loop playsinline autoplay preload="auto"></video>
+<canvas id="sea"></canvas>
+<canvas id="fx"></canvas>
+<div class="vignette"></div>
+
+<div class="hud">
+  <div class="title">ARCTIC OCEAN REGATTA</div>
+  <div class="meta">78°14′N 15°36′E · TWS <b id="tws">31</b> kn · Sea State 6 · −4 °C · 42′ Class</div>
+</div>
+
+<div class="bgctl">
+  <label class="chip" title="실사 영상 파일(mp4/webm)을 배경으로 사용">🎬 실사 영상 불러오기
+    <input id="fileIn" type="file" accept="video/*" hidden>
+  </label>
+  <span class="chip" id="srcToggle" hidden>🌊 CG 바다로 전환</span>
+  <span class="chip on" id="hornToggle">📯 신호음 켜짐</span>
+  <span class="chip" id="ambToggle">🌬 환경음 꺼짐</span>
+</div>
+
+<div class="panel">
+  <div class="tabs">
+    <button class="tab active" data-mode="sw">스탑워치</button>
+    <button class="tab" data-mode="reg">레가타 스타트</button>
+  </div>
+  <div class="status" id="status">STOPWATCH</div>
+  <div class="display" id="display">00:00<span class="cs">.00</span></div>
+  <div class="seq" id="seq" hidden>
+    <button data-min="5" class="active">5분 시퀀스</button>
+    <button data-min="3">3분</button>
+    <button data-min="1">1분</button>
+  </div>
+  <div class="controls">
+    <button id="lapBtn" disabled>랩</button>
+    <button id="startBtn">시작</button>
+  </div>
+  <ul class="laps" id="laps"></ul>
+  <div class="hint">Space 시작/정지 · L 랩/마크 · S 동기화 · R 리셋</div>
+</div>
+<div class="drop" id="drop">영상 파일을 놓으면 배경으로 재생됩니다</div>
+
+<script>
+/* =====================================================================
+   1) 바다 시뮬레이션 (WebGL) — 북극 거친 바다 + 42ft 요트
+   ===================================================================== */
+const seaCv = document.getElementById('sea');
+const fxCv = document.getElementById('fx');
+const fx = fxCv.getContext('2d');
+const yCv = document.createElement('canvas');           // 요트 레이어 (텍스처로 셰이더에 합성 → 파도가 선체를 가림)
+const yc = yCv.getContext('2d');
+const gl = seaCv.getContext('webgl', {antialias:false, alpha:false});
+
+const ZOOM = 1.8;
+const SPEED = 4.2;          // 보트 속도 m/s (~8 kn)
+const YDIST = 92;
+const YAW_Y = 0.5;          // 요트 진행 방향: 화면 오른쪽 안쪽으로 약 29° (3/4 뷰 → 힐이 보임)        // 촬영보트 ↔ 요트 거리 (m)
+
+const VS = `attribute vec2 a; void main(){ gl_Position = vec4(a,0.,1.); }`;
+const FS = `
+precision highp float;
+uniform vec2 uRes; uniform float uTime, uScroll, uYDist;
+uniform vec3 uRo, uRot;
+uniform sampler2D uYacht;
+const float ZOOM = ${ZOOM.toFixed(2)};
+
+float hash(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+float noise(vec2 p){
+  vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.0-2.0*f);
+  return mix(mix(hash(i), hash(i+vec2(1,0)), u.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), u.x), u.y)*2.0-1.0;
+}
+float fbm(vec2 p){ float s=0.0, a=0.5; for(int i=0;i<5;i++){ s+=a*noise(p); p=mat2(1.6,1.2,-1.2,1.6)*p; a*=0.5; } return s; }
+
+float sea(vec2 p, int oct){
+  p.x += uScroll;
+  vec2 D = vec2(0.28,-0.96);
+  float ph = dot(p,D)*0.105 - uTime*1.0 + 1.8*noise(p*0.013);
+  float h = pow(0.5+0.5*sin(ph), 1.7)*2.8;
+  float a = 1.0, f = 0.035, t = uTime;
+  vec2 q2 = p;
+  for(int i=0;i<6;i++){
+    if(i>=oct) break;
+    vec2 q = q2*f;
+    float n1 = 1.0-abs(noise(q + vec2(t*0.35, t*0.12)));
+    float n2 = 1.0-abs(noise(q*1.37 + vec2(3.1 - t*0.21, 3.1 + t*0.29)));
+    h += pow(n1*n2, 1.8)*a*2.2;
+    a *= 0.5; f *= 1.95; t *= 1.3;
+    q2 = mat2(0.8,0.6,-0.6,0.8)*q2;
+  }
+  return h;
+}
+float mapH(vec3 p){ return p.y - sea(p.xz, 3); }
+
+float trace(vec3 ro, vec3 rd, out vec3 p){
+  float tm = 0.0, tx = 1800.0;
+  float hx = mapH(ro + rd*tx);
+  if(hx > 0.0){ p = ro + rd*tx; return tx; }
+  float hm = mapH(ro), t = 0.0;
+  for(int i=0;i<10;i++){
+    t = mix(tm, tx, hm/(hm-hx));
+    p = ro + rd*t;
+    float hh = mapH(p);
+    if(hh < 0.0){ tx = t; hx = hh; } else { tm = t; hm = hh; }
+  }
+  return t;
+}
+vec3 seaNormal(vec3 p, float e){
+  float hc = sea(p.xz, 6);
+  return normalize(vec3(hc - sea(p.xz+vec2(e,0.0), 6), e, hc - sea(p.xz+vec2(0.0,e), 6)));
+}
+
+vec3 sky(vec3 rd, vec3 sun){
+  float e = max(rd.y, 0.0);
+  vec3 c = mix(vec3(0.64,0.69,0.73), vec3(0.20,0.25,0.31), pow(e, 0.5));
+  vec2 cuv = rd.xz/(rd.y+0.09)*0.9 + vec2(uTime*0.025 + uScroll*0.0015, uTime*0.008);
+  float dens = smoothstep(-0.3, 0.55, fbm(cuv) + 0.4*fbm(cuv*2.7+7.0));
+  vec3 cc = mix(vec3(0.42,0.46,0.51), vec3(0.15,0.18,0.22), smoothstep(0.25,1.0,dens));
+  c = mix(c, cc, dens*smoothstep(0.0,0.15,e)*0.92);
+  float sd = max(dot(rd, sun), 0.0);
+  float gap = pow(sd, 10.0);                                  // 해 주변 구름 틈 (실버 라이닝)
+  c = mix(c, mix(vec3(0.78,0.78,0.74), cc, smoothstep(0.55,0.95,dens)), gap*0.55*smoothstep(0.0,0.1,e));
+  vec3 sc = vec3(1.0,0.86,0.66);
+  c += sc*(pow(sd,5.0)*0.22 + pow(sd,50.0)*0.55)*(1.0 - dens*0.7);
+  c += sc*pow(sd,1200.0)*2.0*(1.0-dens);
+  return c;
+}
+vec4 berg(vec3 rd){
+  float az = atan(rd.x, rd.z);
+  float m = noise(vec2(az*3.2, 1.7))*0.5+0.5;
+  float mask = smoothstep(0.50, 0.58, m);
+  float top = mask*(0.011 +0.005*noise(vec2(az*30.0,3.3)) + 0.0015*noise(vec2(az*170.0,9.1)));
+  float base = -0.0016;
+  if(top > 0.0005 && rd.y > base && rd.y < top){
+    float s = noise(vec2(az*110.0, rd.y*700.0))*0.5+0.5;
+    vec3 c = mix(vec3(0.52,0.63,0.71), vec3(0.85,0.90,0.93), s);
+    c = mix(c, vec3(0.36,0.52,0.63), (1.0 - (rd.y-base)/(top-base))*0.45);
+    return vec4(c, smoothstep(0.0, 0.0006, top - rd.y));
+  }
+  return vec4(0.0);
+}
+vec3 seaColor(vec3 p, vec3 n, vec3 l, vec3 rd, float dist){
+  float att = max(1.0 - dist*dist*0.00008, 0.0);
+  // 근거리 잔물결(바람에 의한 캣츠포) 노멀 디테일
+  vec2 mq = (p.xz + vec2(uScroll,0.0))*1.7 + uTime*vec2(-0.6,0.4);
+  n = normalize(n + vec3(noise(mq), 0.0, noise(mq.yx+5.3))*0.16*att);
+  float fres = pow(clamp(1.0 - dot(n,-rd), 0.0, 1.0), 4.0)*0.55 + 0.02;
+  vec3 r = reflect(rd, n); r.y = abs(r.y);
+  vec3 refl = sky(r, l)*0.85;
+  vec3 deep = vec3(0.006,0.032,0.045);
+  vec3 sss  = vec3(0.05,0.24,0.22);
+  float h = p.y;
+  vec3 refr = deep + sss*pow(max(dot(n,l)*0.4+0.6,0.0), 4.0)*0.12;
+  refr += sss*clamp(h-1.8, 0.0, 4.0)*0.22*att;
+  vec3 c = mix(refr, refl, fres);
+  float sg = max(dot(r,l),0.0);
+  c += vec3(1.0,0.88,0.7)*(pow(sg, 120.0)*0.9 + pow(sg, 12.0)*0.06);   // 낮은 해의 글린트
+  vec2 q = p.xz + vec2(uScroll, 0.0);
+  float f1 = noise(q*0.7 + uTime*0.15)*0.5+0.5;
+  float f2 = noise(q*2.9 - uTime*0.25)*0.5+0.5;
+  float foam = smoothstep(3.6, 4.8, h + f1*1.2)*(0.45+0.55*f2);
+  foam += smoothstep(0.55,0.85, f1*f2*1.6)*0.22*smoothstep(1.5,3.5,h);
+  c = mix(c, vec3(0.80,0.86,0.89), clamp(foam,0.0,1.0)*(0.35+0.65*att));
+  return c;
+}
+void main(){
+  vec2 uv = (gl_FragCoord.xy - 0.5*uRes)/uRes.y;
+  float pitch = uRot.x, yaw = uRot.y, roll = uRot.z;
+  vec3 fw = vec3(sin(yaw)*cos(pitch), sin(pitch), cos(yaw)*cos(pitch));
+  vec3 rt0 = normalize(cross(vec3(0,1,0), fw));
+  vec3 up0 = cross(fw, rt0);
+  vec3 rt = rt0*cos(roll) + up0*sin(roll);
+  vec3 up = cross(fw, rt);
+  vec3 rd = normalize(uv.x*rt + uv.y*up + ZOOM*fw);
+  vec3 sun = normalize(vec3(-0.55, 0.10, 1.0));
+  vec3 haze = sky(normalize(vec3(rd.x, 0.015, rd.z)), sun);
+
+  vec3 col; float dist = 1e6;
+  if(rd.y >= 0.0){
+    col = sky(rd, sun);
+  } else {
+    vec3 p; dist = trace(uRo, rd, p);
+    vec3 n = seaNormal(p, max(0.03, dist*dist*0.12/uRes.x));
+    col = seaColor(p, n, sun, rd, dist);
+    col = mix(col, haze, 1.0 - exp(-dist*0.0034));
+  }
+  vec4 b = berg(rd);
+  col = mix(col, mix(b.rgb, haze, 0.45), b.a);
+
+  vec4 y = texture2D(uYacht, gl_FragCoord.xy/uRes);
+  float ya = y.a*smoothstep(uYDist-3.5, uYDist-0.8, dist);
+  vec3 ycol = mix(y.rgb, haze, 1.0 - exp(-uYDist*0.0021));
+  col = mix(col, ycol, ya);
+
+  col = mix(col, col*vec3(0.92,1.0,1.05), 0.6);              // 차가운 그레이딩
+  col = col/(1.0+col*0.15)*1.1;
+  float vig = smoothstep(1.3, 0.3, length(uv*vec2(0.85,1.15)));
+  col *= mix(0.6, 1.0, vig);
+  col += (hash(gl_FragCoord.xy + fract(uTime*7.0)*311.0) - 0.5)*0.035; // 필름 그레인
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+/* --- JS 쪽 파도 높이 (셰이더와 동일한 수식: 요트/카메라가 실제 파도에 맞춰 흔들림) --- */
+const fr = v => v - Math.floor(v);
+function hash(x,y){ x=fr(x*123.34); y=fr(y*456.21); const d=x*(x+45.32)+y*(y+45.32); return fr((x+d)*(y+d)); }
+function noise(x,y){
+  const ix=Math.floor(x), iy=Math.floor(y), fx_=x-ix, fy=y-iy;
+  const ux=fx_*fx_*(3-2*fx_), uy=fy*fy*(3-2*fy);
+  const a=hash(ix,iy), b=hash(ix+1,iy), c=hash(ix,iy+1), d=hash(ix+1,iy+1);
+  const m1=a+(b-a)*ux, m2=c+(d-c)*ux; return (m1+(m2-m1)*uy)*2-1;
+}
+function seaH(px, pz, oct, time, scroll){
+  px += scroll;
+  const ph = (px*0.28 - pz*0.96)*0.105 - time + 1.8*noise(px*0.013, pz*0.013);
+  let h = Math.pow(0.5+0.5*Math.sin(ph), 1.7)*2.8;
+  let a=1, f=0.035, t=time, qx=px, qz=pz;
+  for(let i=0;i<oct;i++){
+    const x=qx*f, z=qz*f;
+    const n1 = 1-Math.abs(noise(x+t*0.35, z+t*0.12));
+    const n2 = 1-Math.abs(noise(x*1.37+3.1-t*0.21, z*1.37+3.1+t*0.29));
+    h += Math.pow(n1*n2, 1.8)*a*2.2;
+    a*=0.5; f*=1.95; t*=1.3;
+    const nx=0.8*qx-0.6*qz, nz=0.6*qx+0.8*qz; qx=nx; qz=nz;
+  }
+  return h;
+}
+
+let prog, U = {}, yTex, glOK = !!gl;
+function initGL(){
+  const sh = (type, src) => { const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
+    if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog); gl.useProgram(prog);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog,'a'); gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  ['uRes','uTime','uScroll','uYDist','uRo','uRot','uYacht'].forEach(n => U[n]=gl.getUniformLocation(prog,n));
+  yTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, yTex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.uniform1i(U.uYacht, 0);
+}
+try { if(glOK) initGL(); } catch(e){ console.error(e); glOK = false; }
+if(!glOK) seaCv.style.background = 'linear-gradient(#56626c, #9aa6ae 45%, #1b2b33 46%, #0a1419)';
+
+/* --- 해상도 (프레임 시간에 따라 자동 조절) --- */
+let renderScale = 0.7, W=0, H=0, cssW=0, cssH=0;
+function resize(){
+  cssW = innerWidth; cssH = innerHeight;
+  const dpr = Math.min(devicePixelRatio||1, 2);
+  W = Math.max(320, Math.round(cssW*renderScale)); H = Math.max(180, Math.round(cssH*renderScale));
+  seaCv.width = W; seaCv.height = H; yCv.width = W; yCv.height = H;
+  fxCv.width = Math.round(cssW*dpr); fxCv.height = Math.round(cssH*dpr);
+}
+addEventListener('resize', resize); resize();
+
+/* --- 카메라 / 투영 --- */
+const cam = {y:4, pitch:-0.055, roll:0, yaw:0};
+let basis;
+function makeBasis(p, y, r){
+  const fw=[Math.sin(y)*Math.cos(p), Math.sin(p), Math.cos(y)*Math.cos(p)];
+  let rt0=[fw[2],0,-fw[0]]; const l=Math.hypot(...rt0); rt0=rt0.map(v=>v/l);
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const up0=cross(fw,rt0);
+  const rt=rt0.map((v,i)=>v*Math.cos(r)+up0[i]*Math.sin(r));
+  return {fw, rt, up:cross(fw,rt)};
+}
+function project(P, ro){
+  const d=[P[0]-ro[0],P[1]-ro[1],P[2]-ro[2]];
+  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const cz=dot(d,basis.fw), cx=dot(d,basis.rt), cy=dot(d,basis.up);
+  return [W/2 + cx/cz*ZOOM*H, H/2 - cy/cz*ZOOM*H];
+}
+
+/* --- 요트 (42ft, 1단 리프 메인 + 헤비 지브, 크루 6명 하이킹) --- */
+// 화면 비율에 따라 요트를 오른쪽 1/3 지점(좁은 화면은 더 오른쪽)에 배치 — 좌하단 패널과 겹치지 않게
+const yachtX = () => { const asp = W/H, sx = asp < 1.3 ? 0.74 : 0.67; return Math.max(0, ((sx-0.5)*asp)/ZOOM*YDIST); };
+const yacht = {h:0, pitch:0, heel:0.36, vy:0, prevBow:0};
+function drawYacht(t, ro, scroll){
+  yc.setTransform(1,0,0,1,0,0); yc.clearRect(0,0,W,H);
+  // 원거리 경쟁 요트 (약 340m, 안개 속 실루엣)
+  {
+    const RX = -70, RZ = 340, rh = seaH(RX, RZ, 2, t, scroll)*0.6;
+    const a = project([RX, rh, RZ], ro), u = project([RX, rh+10, RZ], ro), f = project([RX+10*Math.cos(0.4), rh, RZ+10*Math.sin(0.4)], ro);
+    yc.setTransform((f[0]-a[0])/10, (f[1]-a[1])/10, (u[0]-a[0])/10, (u[1]-a[1])/10, a[0], a[1]);
+    yc.rotate(0.04*Math.sin(t*0.8));
+    yc.transform(1,0,-0.3,1,0,0);
+    yc.fillStyle='rgba(205,212,215,0.9)';
+    yc.beginPath(); yc.moveTo(1,2.2); yc.lineTo(1,16.5); yc.bezierCurveTo(-2,12,-4,7,-4.6,2.4); yc.fill();
+    yc.beginPath(); yc.moveTo(6,1.5); yc.lineTo(1.5,15); yc.lineTo(0.4,2.2); yc.fill();
+    yc.fillStyle='rgba(60,70,78,0.9)'; yc.fillRect(-6,-0.2,12.5,1.3);
+    yc.fillStyle='rgba(225,232,235,0.85)'; yc.fillRect(-6.5,-0.4,13.5,0.6);
+    yc.setTransform(1,0,0,1,0,0);
+  }
+  const X = yachtX(), Z = YDIST;
+  const cY = Math.cos(YAW_Y), sY = Math.sin(YAW_Y);
+  const hb = seaH(X+5.5*cY, Z+5.5*sY, 3, t, scroll), hs = seaH(X-5.5*cY, Z-5.5*sY, 3, t, scroll);
+  const hm = seaH(X, Z, 3, t, scroll);
+  const targetH = hm*0.55 + (hb+hs)*0.225 - 0.4;
+  yacht.h += (targetH - yacht.h)*0.12;
+  const targetPitch = Math.atan2(hb-hs, 11)*0.75;
+  yacht.pitch += (targetPitch - yacht.pitch)*0.1;
+  yacht.heel = 0.36 + 0.05*Math.sin(t*0.9) + 0.03*Math.sin(t*2.3);
+  const bowY = yacht.h + Math.sin(yacht.pitch)*6;
+  yacht.vy = (bowY - yacht.prevBow); yacht.prevBow = bowY;
+
+  const A = project([X, yacht.h, Z], ro);
+  const Up = project([X, yacht.h+10, Z], ro), Fw = project([X+10*cY, yacht.h, Z+10*sY], ro);
+  yc.setTransform((Fw[0]-A[0])/10, (Fw[1]-A[1])/10, (Up[0]-A[0])/10, (Up[1]-A[1])/10, A[0], A[1]);
+  yc.rotate(yacht.pitch);
+  yacht.screen = {A, bow: mapPt(6.3, 0.2)};
+
+  const ch = Math.cos(yacht.heel), shH = Math.sin(yacht.heel);
+  const deckRise = 1.25*shH;                // 기울어져 보이는 갑판 폭
+  const rig = y => 1.35 + deckRise*0.5 + (y-1.35)*ch;
+
+  // 항적(웨이크)
+  const wg = yc.createLinearGradient(-6, 0, -26, 0);
+  wg.addColorStop(0,'rgba(225,235,238,0.75)'); wg.addColorStop(1,'rgba(225,235,238,0)');
+  yc.fillStyle = wg; yc.beginPath(); yc.moveTo(-5.8, 0.25);
+  yc.quadraticCurveTo(-16, 0.5, -26, 0.1); yc.lineTo(-26,-0.3); yc.quadraticCurveTo(-16,-0.4,-5.8,-0.35); yc.fill();
+
+  // 선체
+  yc.beginPath();
+  yc.moveTo(-6.15, 1.0);
+  yc.quadraticCurveTo(0.5, 0.92, 6.45, 1.42);
+  yc.lineTo(6.32, -0.05); yc.lineTo(5.9, -0.9);
+  yc.quadraticCurveTo(0, -1.25, -6.0, -0.75);
+  yc.lineTo(-6.4, 0.05); yc.closePath();
+  const hg = yc.createLinearGradient(0, 1.4, 0, -0.8);
+  hg.addColorStop(0,'#f1f4f5'); hg.addColorStop(0.45,'#c9d1d5'); hg.addColorStop(0.75,'#8e999f'); hg.addColorStop(1,'#2a333a');
+  yc.fillStyle = hg; yc.fill();
+  // 선체 물 젖은 반사 / 부트 스트라이프 / 쉬어 라인
+  const wet = yc.createLinearGradient(0,0.6,0,-0.2);
+  wet.addColorStop(0,'rgba(20,40,50,0)'); wet.addColorStop(1,'rgba(20,40,50,0.45)');
+  yc.fillStyle = wet; yc.fill();
+  yc.strokeStyle='#14233f'; yc.lineWidth=0.16;
+  yc.beginPath(); yc.moveTo(-6.3,0.2); yc.quadraticCurveTo(0,0.12,6.3,0.22); yc.stroke();
+  yc.strokeStyle='#b8322a'; yc.lineWidth=0.08;
+  yc.beginPath(); yc.moveTo(-6.1,0.82); yc.quadraticCurveTo(0.5,0.74,6.4,1.22); yc.stroke();
+  yc.strokeStyle='rgba(40,50,58,0.6)'; yc.lineWidth=0.07;
+  yc.beginPath(); yc.moveTo(-6.15,1.0); yc.quadraticCurveTo(0.5,0.92,6.45,1.42); yc.stroke();
+
+  // 갑판 (힐로 인해 보이는 면)
+  yc.beginPath();
+  yc.moveTo(-6.15,1.0); yc.quadraticCurveTo(0.5,0.92,6.45,1.42);
+  yc.quadraticCurveTo(0.5, 0.92+deckRise*1.1, -6.0, 1.0+deckRise*0.9); yc.closePath();
+  const dg = yc.createLinearGradient(0,1,0,1+deckRise);
+  dg.addColorStop(0,'#aab4ba'); dg.addColorStop(1,'#6d7880'); yc.fillStyle=dg; yc.fill();
+  // 코치루프
+  yc.fillStyle='#8a959c';
+  yc.beginPath(); yc.moveTo(-1.2, 1.0+deckRise*0.55); yc.lineTo(2.6, 1.1+deckRise*0.6);
+  yc.lineTo(2.2, 1.45+deckRise*0.6); yc.lineTo(-1.0, 1.4+deckRise*0.55); yc.fill();
+
+  // 크루 (윈드워드 레일에 앉아 다리를 밖으로 내리고 상체를 젖힌 하이킹 자세) — 돛보다 앞에 그림
+  const drawCrew = () => {
+  const crew = [[-4.7,'#c23b2c'],[-3.2,'#c23b2c'],[-1.8,'#d4562a'],[-0.5,'#c23b2c'],[0.9,'#e0b020'],[2.2,'#c23b2c']];
+  crew.forEach(([x,c],i)=>{
+    const by = 0.97 + (x+6)*0.034;
+    const lean = 0.35 + 0.08*Math.sin(t*1.3+i);
+    yc.fillStyle='#161b20'; yc.beginPath();                                        // 다리 (선측 밖)
+    yc.moveTo(x-0.13,by+0.05); yc.lineTo(x+0.13,by+0.05); yc.lineTo(x+0.2,by-0.5); yc.lineTo(x-0.02,by-0.52); yc.fill();
+    yc.save(); yc.translate(x, by+0.08); yc.rotate(lean);
+    yc.fillStyle=c; yc.beginPath(); yc.ellipse(0, 0.3, 0.22, 0.32, 0, 0, 7); yc.fill(); // 상체
+    yc.fillStyle='rgba(0,0,0,0.25)'; yc.fillRect(-0.22, 0.18, 0.44, 0.07);           // 하네스
+    yc.fillStyle='#1b1f24'; yc.beginPath(); yc.arc(0.02, 0.72, 0.14, 0, 7); yc.fill();
+    yc.restore();
+  });
+  // 라이프라인 & 스탠천
+  yc.strokeStyle='rgba(40,48,55,0.7)'; yc.lineWidth=0.03;
+  yc.beginPath(); yc.moveTo(-6.0,1.55); yc.quadraticCurveTo(0.5,1.5,6.2,1.95); yc.stroke();
+  for(let x=-5.5;x<6;x+=1.7){ const y=1.0+(x+6)*0.034*0.95; yc.beginPath(); yc.moveTo(x,y); yc.lineTo(x,y+0.58); yc.stroke(); }
+  };
+
+  // 리깅 (힐: 3/4 뷰에서 마스트가 풍하측=화면 왼쪽 안쪽으로 기울어 보임)
+  const shx = -Math.sin(yacht.heel)*sY/cY;
+  yc.save(); yc.translate(0,1.35); yc.transform(1,0,shx,1,0,0); yc.translate(0,-1.35);
+  const mastX = 1.0, mastTop = rig(19.0);
+  yc.lineCap='round';
+  yc.strokeStyle='rgba(30,36,42,0.75)'; yc.lineWidth=0.035;
+  yc.beginPath(); yc.moveTo(mastX, mastTop); yc.lineTo(-5.9, 1.1); yc.stroke();             // 백스테이
+  yc.beginPath(); yc.moveTo(mastX, rig(17.6)); yc.lineTo(6.35, 1.5); yc.stroke();           // 포스테이
+  yc.beginPath(); yc.moveTo(mastX, rig(12)); yc.lineTo(0.6, 1.3); yc.moveTo(mastX, rig(17)); yc.lineTo(0.9,1.3); yc.stroke();
+
+  // 메인세일 (1단 리프)
+  const boomY = rig(2.45), head = rig(16.6), clewX = -4.7;
+  yc.beginPath();
+  yc.moveTo(mastX+0.05, boomY);
+  yc.lineTo(mastX+0.05, head);
+  yc.lineTo(mastX-1.0, head);
+  yc.bezierCurveTo(-2.2, rig(13.5), -4.3, rig(7.5), clewX, boomY+0.05);
+  yc.closePath();
+  const mg = yc.createLinearGradient(clewX, 0, mastX, 0);
+  mg.addColorStop(0,'#e4e6e2'); mg.addColorStop(0.55,'#c6cbc9'); mg.addColorStop(1,'#959ea2');
+  yc.fillStyle = mg; yc.fill();
+  // 세일 패널 이음선 + 리치 그늘 (드래프트 입체감)
+  yc.save(); yc.clip();
+  yc.strokeStyle='rgba(140,150,155,0.35)'; yc.lineWidth=0.04;
+  for(let v=3.5; v<16.6; v+=1.15){ yc.beginPath(); yc.moveTo(clewX-1, rig(v-1.2)); yc.lineTo(mastX+1, rig(v)); yc.stroke(); }
+  const lg = yc.createLinearGradient(-3.5,0,-1.5,0);
+  lg.addColorStop(0,'rgba(255,250,235,0.35)'); lg.addColorStop(1,'rgba(255,250,235,0)');
+  yc.fillStyle = lg; yc.fillRect(-6, 0, 5, 20);
+  const sh = yc.createLinearGradient(mastX-1.6,0,mastX,0);
+  sh.addColorStop(0,'rgba(60,70,78,0)'); sh.addColorStop(1,'rgba(60,70,78,0.35)');
+  yc.fillStyle = sh; yc.fillRect(mastX-1.6, 0, 1.8, 20);
+  yc.restore();
+  yc.strokeStyle='rgba(90,100,106,0.6)'; yc.lineWidth=0.05;
+  yc.beginPath(); yc.moveTo(mastX-1.0, head); yc.bezierCurveTo(-2.2, rig(13.5), -4.3, rig(7.5), clewX, boomY+0.05); yc.stroke();
+  // 배튼 / 리프 포인트 / 세일 넘버
+  yc.strokeStyle='rgba(120,130,136,0.5)'; yc.lineWidth=0.05;
+  [5.5,8.8,12,14.8].forEach(v=>{ const y=rig(v); const k=(v-2.45)/(16.6-2.45);
+    const lx = clewX + (mastX-1.0-clewX)*k - Math.sin(k*Math.PI)*0.9 + 0.25;
+    yc.beginPath(); yc.moveTo(lx, y); yc.lineTo(lx+1.6, y-0.12*ch); yc.stroke(); });
+  yc.fillStyle='rgba(70,80,86,0.55)';
+  for(let i=0;i<7;i++){ yc.beginPath(); yc.arc(-4.1+i*0.75, rig(3.2), 0.05, 0, 7); yc.fill(); }
+  yc.save(); yc.scale(1,-1); yc.fillStyle='rgba(28,40,70,0.85)';
+  yc.font='bold 0.95px Segoe UI, sans-serif'; yc.fillText('KOR 4207', -3.6, -rig(8.6)); yc.restore();
+  // 붐 & 마스트
+  yc.strokeStyle='#1d242b'; yc.lineWidth=0.16;
+  yc.beginPath(); yc.moveTo(mastX, boomY-0.05); yc.lineTo(clewX-0.2, boomY+0.02); yc.stroke();
+  yc.strokeStyle='#20272e'; yc.lineWidth=0.2;
+  yc.beginPath(); yc.moveTo(mastX, rig(1.35)); yc.lineTo(mastX, mastTop); yc.stroke();
+  yc.lineWidth=0.06; yc.beginPath(); yc.moveTo(mastX-0.9, rig(12)); yc.lineTo(mastX+0.9, rig(12));
+  yc.moveTo(mastX-0.6, rig(16)); yc.lineTo(mastX+0.6, rig(16)); yc.stroke();               // 스프레더
+
+  // 헤비 웨더 지브
+  yc.beginPath();
+  yc.moveTo(6.15, rig(1.6));
+  yc.lineTo(mastX+0.5, rig(15.4));
+  yc.quadraticCurveTo(0.9, rig(8), 0.35, rig(2.3));
+  yc.quadraticCurveTo(3.2, rig(1.7), 6.15, rig(1.6));
+  const jg = yc.createLinearGradient(0.3,0,6.2,0);
+  jg.addColorStop(0,'#dfe2de'); jg.addColorStop(1,'#a9b1b4');
+  yc.fillStyle = jg; yc.fill();
+  yc.strokeStyle='rgba(120,128,132,0.5)'; yc.lineWidth=0.04;
+  yc.beginPath(); yc.moveTo(mastX+0.5, rig(15.4)); yc.quadraticCurveTo(0.9, rig(8), 0.35, rig(2.3)); yc.stroke();
+  yc.restore();
+  drawCrew();
+
+  // 흘수선 포말 · 선수파 (불규칙)
+  for(let i=0;i<70;i++){
+    const x = -6.4 + i*0.19, n = noise(x*2.3, t*2.6)*0.5+0.5, n2 = noise(x*5.1+9, t*3.3)*0.5+0.5;
+    const bow = Math.max(0, x-3.2);
+    const surge = Math.max(0, -yacht.vy*30);
+    const hgt = 0.08 + n*0.25 + bow*bow*0.06*(1+surge);
+    yc.fillStyle = `rgba(230,238,241,${0.25+0.5*n2})`;
+    yc.beginPath(); yc.ellipse(x, -0.05+hgt*0.5, 0.14+n2*0.2, hgt, 0, 0, 7); yc.fill();
+  }
+
+  function mapPt(x,y){ const m = yc.getTransform(); return [m.a*x+m.c*y+m.e, m.b*x+m.d*y+m.f]; }
+}
+
+/* --- 눈발 · 스프레이 (최상단 2D) --- */
+const flakes = Array.from({length:180}, () => ({x:Math.random(), y:Math.random(), z:Math.random()}));
+const spray = [], drops = [];
+function drawFX(dt){
+  const dpr = fxCv.width/cssW;
+  fx.setTransform(1,0,0,1,0,0); fx.clearRect(0,0,fxCv.width,fxCv.height);
+  // 선수가 파도에 떨어질 때 스프레이 분출
+  if(yacht.screen){
+    const k = cssW/W*dpr;
+    const [bx,by] = yacht.screen.bow;
+    const slam = Math.max(0, -yacht.vy*40);
+    const n = Math.min(14, Math.floor(slam*6 + (Math.random()<0.25?1:0)));
+    const scale = Math.abs(yacht.screen.A[1]) ? (H/cssH) : 1;
+    for(let i=0;i<n;i++) spray.push({x:bx*k, y:by*k, vx:(-1-Math.random()*3)*dpr*cssH/900, vy:(-2-Math.random()*4.5)*dpr*cssH/900*(1+slam),
+      life:1, r:(1+Math.random()*2.5)*dpr*cssH/900});
+  }
+  for(let i=spray.length-1;i>=0;i--){
+    const p=spray[i]; p.x+=p.vx*dt*60; p.y+=p.vy*dt*60; p.vy+=0.18*dt*60*dpr*cssH/900; p.vx-=0.05*dt*60*dpr; p.life-=dt*0.9;
+    if(p.life<=0){ spray.splice(i,1); continue; }
+    fx.fillStyle=`rgba(235,242,245,${p.life*0.55})`; fx.beginPath(); fx.arc(p.x,p.y,p.r*(1.6-p.life*0.6),0,7); fx.fill();
+  }
+  // 렌즈에 튄 물방울 (촬영보트가 파도를 맞을 때)
+  const camSlam = Math.max(0, (cam.prevY||cam.y) - cam.y); cam.prevY = cam.y;
+  if((camSlam > 0.035 && Math.random() < 0.5) || Math.random() < 0.004){
+    const n = 1 + Math.floor(Math.random()*4);
+    for(let i=0;i<n;i++) drops.push({x:Math.random()*fxCv.width, y:Math.random()*fxCv.height*0.8,
+      r:(4+Math.random()*14)*dpr, life:1, v:(2+Math.random()*10)*dpr});
+  }
+  for(let i=drops.length-1;i>=0;i--){
+    const d=drops[i]; d.life -= dt*0.22; d.y += d.v*dt*(d.r/(10*dpr)); if(d.life<=0){ drops.splice(i,1); continue; }
+    const a = Math.min(1, d.life*1.5);
+    const g = fx.createRadialGradient(d.x-d.r*0.3, d.y-d.r*0.35, d.r*0.1, d.x, d.y, d.r);
+    g.addColorStop(0, `rgba(255,255,255,${0.16*a})`); g.addColorStop(0.3, `rgba(200,215,222,${0.03*a})`);
+    g.addColorStop(0.8, `rgba(200,215,222,${0.02*a})`); g.addColorStop(0.93, `rgba(15,25,32,${0.12*a})`); g.addColorStop(1, 'rgba(15,25,32,0)');
+    fx.fillStyle=g; fx.beginPath(); fx.ellipse(d.x, d.y, d.r*0.9, d.r, 0, 0, 7); fx.fill();
+  }
+  // 눈 (바람: 오른쪽 → 왼쪽, 깊이별 크기·속도·모션블러)
+  fx.lineCap='round';
+  for(const f of flakes){
+    const z = f.z*f.z, sp = 0.3+z*1.6;
+    const vx = -0.22*sp, vy = 0.14*sp + 0.03*Math.sin(f.x*20+f.y*9);
+    f.x += vx*dt; f.y += vy*dt;
+    if(f.x<-0.03){ f.x+=1.06; } if(f.y>1.03){ f.y-=1.06; f.x=Math.random()*1.06; }
+    const r = (0.35+z*1.6)*dpr, px=f.x*fxCv.width, py=f.y*fxCv.height, s=0.011*fxCv.height;
+    fx.strokeStyle=`rgba(236,243,248,${0.18+z*0.45})`; fx.lineWidth=r*2;
+    fx.beginPath(); fx.moveTo(px, py); fx.lineTo(px - vx*s*sp, py - vy*s*sp); fx.stroke();
+  }
+}
+
+/* --- 메인 루프 --- */
+let simTime = 0, last = performance.now(), useVideo = false, ftAvg = 16;
+function frame(nowT){
+  const dt = Math.min(0.05, (nowT-last)/1000); last = nowT;
+  ftAvg = ftAvg*0.95 + dt*1000*0.05;
+  if(!useVideo){
+    simTime = (simTime + dt) % 3600;
+    const t = simTime, scroll = t*SPEED;
+    const hc = seaH(0,0,3,t,scroll), hf = seaH(0,4,3,t,scroll), hbk = seaH(0,-4,3,t,scroll);
+    const hl = seaH(-3,0,3,t,scroll), hr = seaH(3,0,3,t,scroll);
+    const k = 1-Math.exp(-dt*2.5);
+    cam.y += ((3.6 + hc*0.9) - cam.y)*k;
+    cam.pitch += ((-0.03 +Math.atan2(hf-hbk, 8)*0.35) - cam.pitch)*k;
+    cam.roll  += ((Math.atan2(hr-hl, 6)*0.3 + 0.01*Math.sin(t*0.7)) - cam.roll)*k;
+    cam.yaw = 0.025*Math.sin(t*0.11);
+    const ro = [0, cam.y, 0];
+    basis = makeBasis(cam.pitch, cam.yaw, cam.roll);
+    if(glOK){
+      drawYacht(t, ro, scroll);
+      gl.viewport(0,0,W,H);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, yTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, yCv);
+      gl.uniform2f(U.uRes, W, H); gl.uniform1f(U.uTime, t); gl.uniform1f(U.uScroll, scroll);
+      gl.uniform1f(U.uYDist, Math.hypot(yachtX(), yacht.h-cam.y, YDIST));
+      gl.uniform3f(U.uRo, ro[0], ro[1], ro[2]); gl.uniform3f(U.uRot, cam.pitch, cam.yaw, cam.roll);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      // 적응형 해상도
+      if(ftAvg > 30 && renderScale > 0.45){ renderScale -= 0.05; resize(); ftAvg = 20; }
+      else if(ftAvg < 15 && renderScale < 1.0){ renderScale += 0.05; resize(); ftAvg = 20; }
+    }
+    drawFX(dt);
+  }
+  tickWatch();
+  requestAnimationFrame(frame);
+}
+
+/* =====================================================================
+   2) 실사 영상 배경 (파일 선택 / 드래그&드롭 / 같은 폴더의 arctic-sailing.mp4)
+   ===================================================================== */
+const video = document.getElementById('bgVideo');
+const srcToggle = document.getElementById('srcToggle');
+function setVideoMode(on){
+  useVideo = on;
+  video.style.display = on ? 'block' : 'none';
+  seaCv.style.display = fxCv.style.display = on ? 'none' : 'block';
+  if(on) video.play().catch(()=>{}); else video.pause();
+  srcToggle.textContent = on ? '🌊 CG 바다로 전환' : '🎬 실사 영상으로 전환';
+}
+function loadVideo(url){
+  video.src = url;
+  video.onloadeddata = () => { srcToggle.hidden = false; setVideoMode(true); };
+}
+video.onerror = () => { if(useVideo) setVideoMode(false); };
+fetch('arctic-sailing.mp4', {method:'HEAD'}).then(r => { if(r.ok) loadVideo('arctic-sailing.mp4'); }).catch(()=>{});
+document.getElementById('fileIn').addEventListener('change', e => { const f=e.target.files[0]; if(f) loadVideo(URL.createObjectURL(f)); });
+srcToggle.addEventListener('click', () => setVideoMode(!useVideo));
+const drop = document.getElementById('drop');
+addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('show'); });
+addEventListener('dragleave', e => { if(e.target===drop) drop.classList.remove('show'); });
+addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('show');
+  const f=[...e.dataTransfer.files].find(f=>f.type.startsWith('video')); if(f) loadVideo(URL.createObjectURL(f)); });
+
+/* =====================================================================
+   3) 사운드 — 레이스 혼 / 카운트다운 비프 / 바람·파도 환경음
+   ===================================================================== */
+let ac = null, hornOn = true, ambNode = null;
+const getAC = () => ac || (ac = new (window.AudioContext||window.webkitAudioContext)());
+function horn(dur){
+  if(!hornOn) return; const a=getAC(), t=a.currentTime;
+  const g=a.createGain(), f=a.createBiquadFilter(); f.type='lowpass'; f.frequency.value=1500;
+  g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(0.22,t+0.05);
+  g.gain.setValueAtTime(0.22,t+dur-0.1); g.gain.linearRampToValueAtTime(0,t+dur);
+  [233,311,349].forEach((fq,i)=>{ const o=a.createOscillator(); o.type=i?'square':'sawtooth'; o.frequency.value=fq;
+    o.connect(f); o.start(t); o.stop(t+dur); });
+  f.connect(g); g.connect(a.destination);
+}
+function beep(high){
+  if(!hornOn) return; const a=getAC(), t=a.currentTime, o=a.createOscillator(), g=a.createGain();
+  o.frequency.value = high?1320:880; g.gain.setValueAtTime(0.15,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.12);
+  o.connect(g); g.connect(a.destination); o.start(t); o.stop(t+0.13);
+}
+function toggleAmbient(){
+  const a=getAC();
+  if(ambNode){ ambNode.disconnect(); ambNode=null; return false; }
+  const len=a.sampleRate*4, buf=a.createBuffer(2,len,a.sampleRate);
+  for(let c=0;c<2;c++){ const d=buf.getChannelData(c); let last=0;
+    for(let i=0;i<len;i++){ last=(last+0.02*(Math.random()*2-1))/1.02; d[i]=last*3.5; } }
+  const src=a.createBufferSource(); src.buffer=buf; src.loop=true;
+  const lp=a.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=600;
+  const g=a.createGain(); g.gain.value=0.5;
+  const lfo=a.createOscillator(), lg=a.createGain(); lfo.frequency.value=0.12; lg.gain.value=350;
+  lfo.connect(lg); lg.connect(lp.frequency); lfo.start();
+  src.connect(lp); lp.connect(g); g.connect(a.destination); src.start();
+  ambNode = g; return true;
+}
+const hornBtn=document.getElementById('hornToggle'), ambBtn=document.getElementById('ambToggle');
+hornBtn.onclick=()=>{ hornOn=!hornOn; hornBtn.classList.toggle('on',hornOn); hornBtn.textContent=hornOn?'📯 신호음 켜짐':'📯 신호음 꺼짐'; };
+ambBtn.onclick=()=>{ const on=toggleAmbient(); ambBtn.classList.toggle('on',on); ambBtn.textContent=on?'🌬 환경음 켜짐':'🌬 환경음 꺼짐'; };
+
+/* =====================================================================
+   4) 스탑워치 + 레가타 스타트 시퀀스 (RRS 26 방식)
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+const display=$('display'), statusEl=$('status'), startBtn=$('startBtn'), lapBtn=$('lapBtn'), lapsEl=$('laps'), seqEl=$('seq');
+let mode='sw', running=false, acc=0, t0=0, laps=[], lastLap=0, seqMin=5, fired=-1, lastBeep=null;
+const cur = () => running ? acc + performance.now() - t0 : acc;
+const pad = n => String(n).padStart(2,'0');
+function fmt(ms){ ms=Math.max(0,ms); const cs=Math.floor(ms/10)%100, s=Math.floor(ms/1000);
+  const h=Math.floor(s/3600), m=Math.floor(s/60)%60; return {main:(h?h+':':'')+pad(m)+':'+pad(s%60), cs:pad(cs)}; }
+function signals(){
+  const N=seqMin, list=[{at:N*60000, label:'경고 신호 · 클래스 깃발 게양'}];
+  if(N>1) list.push({at:(N-1)*60000, label:'준비 신호 · P기 게양'});
+  if(N>1) list.push({at:60000, label:'1분 전 · P기 내림 (긴 혼)', long:true});
+  list.push({at:0, label:'스타트!'}); return list;
+}
+const seqMs = () => seqMin*60000;
+
+function tickWatch(){
+  const c = cur();
+  let cls='', sign='', t;
+  if(mode==='sw'){ t=fmt(c); }
+  else {
+    const rem = seqMs() - c;
+    if(running){
+      const S = signals();
+      for(let i=fired+1;i<S.length;i++){ if(rem <= S[i].at){ fired=i; horn(S[i].long?2.0:(S[i].at===0?1.4:0.9)); if(S[i].at===0){ laps=[]; lastLap=0; renderLaps(); } updateButtons(); } }
+      const sec = Math.ceil(rem/1000);
+      if(rem>0 && sec<=10 && sec>=1 && sec!==lastBeep){ lastBeep=sec; if(sec<10) beep(sec<=3); }
+    }
+    if(rem > 0){ t=fmt(rem); sign='−'; cls = rem<=10000 && running ? 'final' : 'count'; }
+    else { t=fmt(-rem); sign='+'; cls='race'; }
+    updateStatus(rem);
+  }
+  display.className = 'display ' + cls;
+  display.innerHTML = (sign?`<span class="sign">${sign}</span>`:'') + `${t.main}<span class="cs">.${t.cs}</span>`;
+}
+function updateStatus(rem){
+  if(mode==='sw'){ statusEl.textContent='STOPWATCH'; return; }
+  if(!running && acc===0){ statusEl.textContent=`${seqMin}분 스타트 시퀀스 · 시작 = 경고 신호`; return; }
+  if(rem<=0){ statusEl.textContent = running ? 'RACE · 스타트 후 경과 시간' : 'RACE · 정지됨'; return; }
+  const S=signals(), lastS=S[fired], next=S[fired+1];
+  statusEl.textContent = (lastS?lastS.label:'') + (next?`  →  다음 ${fmt(next.at).main}`:'');
+}
+function updateButtons(){
+  const rem = seqMs()-cur();
+  startBtn.textContent = running ? '정지' : (acc>0 ? '계속' : '시작');
+  startBtn.classList.toggle('running', running);
+  if(mode==='sw'){ lapBtn.textContent = running?'랩':'리셋'; lapBtn.disabled = !running && acc===0; }
+  else if(running){ lapBtn.textContent = rem>0 ? '동기화' : '마크 통과'; lapBtn.disabled=false; }
+  else { lapBtn.textContent='리셋'; lapBtn.disabled = acc===0; }
+  document.querySelectorAll('.tab').forEach(b=>b.disabled = running || acc>0);
+  seqEl.hidden = mode!=='reg' || running || acc>0;      // 진행 중엔 숨겨 배경(요트)을 가리지 않음
+}
+function toggle(){
+  getAC();
+  if(running){ acc += performance.now()-t0; running=false; }
+  else { t0=performance.now(); running=true; }
+  updateButtons();
+}
+function reset(){ running=false; acc=0; laps=[]; lastLap=0; fired=-1; lastBeep=null; renderLaps(); updateButtons(); }
+function lapOrSync(){
+  if(!running){ reset(); return; }
+  if(mode==='reg'){
+    const rem = seqMs()-cur();
+    if(rem>0){                                    // 동기화: 가장 가까운 분으로 맞춤
+      const target = Math.round(rem/60000)*60000; if(target===0) return;
+      acc = seqMs()-target; t0=performance.now();
+      fired = signals().reduce((k,s,i)=> s.at>=target ? i : k, -1); lastBeep=null;
+      beep(true); return;
+    }
+    const race = -rem; laps.unshift({d:race-lastLap, total:race}); lastLap=race;
+  } else {
+    const c=cur(); laps.unshift({d:c-lastLap, total:c}); lastLap=c;
+  }
+  renderLaps();
+}
+function renderLaps(){
+  lapsEl.innerHTML='';
+  if(!laps.length) return;
+  const ds=laps.map(l=>l.d), mn=Math.min(...ds), mx=Math.max(...ds);
+  const name = mode==='reg' ? '마크' : '랩';
+  laps.forEach((l,i)=>{
+    const li=document.createElement('li'), a=fmt(l.d), b=fmt(l.total);
+    li.innerHTML=`<span>${name} ${laps.length-i}</span><span>${a.main}.${a.cs} <span class="split">/ ${b.main}.${b.cs}</span></span>`;
+    if(laps.length>=2){ if(l.d===mn) li.classList.add('best'); else if(l.d===mx) li.classList.add('worst'); }
+    lapsEl.appendChild(li);
+  });
+}
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
+  if(running||acc>0) return; mode=b.dataset.mode;
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));
+  seqEl.hidden = mode!=='reg'; reset();
+});
+seqEl.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+  seqMin=+b.dataset.min; seqEl.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b)); reset();
+});
+startBtn.onclick=toggle; lapBtn.onclick=lapOrSync;
+addEventListener('keydown', e=>{
+  if(e.target.tagName==='INPUT') return;
+  if(e.code==='Space'){ e.preventDefault(); toggle(); }
+  else if(e.key==='l'||e.key==='L') { if(running) lapOrSync(); }
+  else if(e.key==='s'||e.key==='S') { if(running && mode==='reg' && seqMs()-cur()>0) lapOrSync(); }
+  else if(e.key==='r'||e.key==='R') { if(!running) reset(); }
+});
+// 풍속 HUD 미세 변동
+setInterval(()=>{ document.getElementById('tws').textContent = (29 + Math.round(Math.random()*5)); }, 2500);
+
+updateButtons();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
